@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nova Dev Automation — Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #04040d; color: #e2e8f0; font-family: 'Segoe UI', sans-serif; padding: 20px; }
+    h1 { color: #7c3aed; font-size: 24px; margin-bottom: 4px; }
+    .sub { color: #0891b2; font-size: 13px; margin-bottom: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
+    .card { background: #0d0d1f; border: 1px solid #1e1b4b; border-radius: 10px; padding: 18px; }
+    .card .label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+    .card .value { font-size: 28px; font-weight: bold; color: #7c3aed; }
+    .card .value.green { color: #22c55e; }
+    .card .value.red { color: #ef4444; }
+    .card .value.cyan { color: #0891b2; }
+    .section { background: #0d0d1f; border: 1px solid #1e1b4b; border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+    .section h2 { color: #7c3aed; font-size: 15px; margin-bottom: 14px; border-bottom: 1px solid #1e1b4b; padding-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { color: #94a3b8; text-align: left; padding: 6px 10px; font-weight: 500; }
+    td { padding: 6px 10px; border-top: 1px solid #1e1b4b; }
+    .win { color: #22c55e; } .loss { color: #ef4444; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+    .badge.ready { background: #14532d; color: #22c55e; }
+    .badge.not-ready { background: #450a0a; color: #ef4444; }
+    .refresh { font-size: 12px; color: #475569; text-align: right; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>Nova Dev Automation</h1>
+  <div class="sub">Real-time income dashboard — Marketing + Trading</div>
+
+  <!-- Overview Cards -->
+  <div class="grid" id="cards">
+    <div class="card"><div class="label">MRR (30 days)</div><div class="value" id="mrr">—</div></div>
+    <div class="card"><div class="label">Deals Closed</div><div class="value cyan" id="closed">—</div></div>
+    <div class="card"><div class="label">Lead → Close Rate</div><div class="value" id="close-rate">—</div></div>
+    <div class="card"><div class="label">Trading Win Rate</div><div class="value" id="win-rate">—</div></div>
+    <div class="card"><div class="label">Trading P&L</div><div class="value" id="pnl">—</div></div>
+    <div class="card"><div class="label">Live Ready</div><div class="value" id="live-ready">—</div></div>
+  </div>
+
+  <!-- Recent Trades -->
+  <div class="section">
+    <h2>Recent Trades</h2>
+    <table>
+      <thead><tr><th>Symbol</th><th>Side</th><th>P&L</th><th>Return</th><th>Outcome</th><th>Mode</th><th>Time</th></tr></thead>
+      <tbody id="trades-tbody"><tr><td colspan="7" style="color:#475569">Loading...</td></tr></tbody>
+    </table>
+  </div>
+
+  <!-- Recent Revenue -->
+  <div class="section">
+    <h2>Revenue Events</h2>
+    <table>
+      <thead><tr><th>Type</th><th>Amount</th><th>Variant</th><th>Date</th></tr></thead>
+      <tbody id="revenue-tbody"><tr><td colspan="4" style="color:#475569">Loading...</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="refresh" id="refresh-time">Last updated: —</div>
+
+  <script>
+    async function load() {
+      // Overview
+      const ov = await fetch('/api/overview').then(r => r.json());
+      document.getElementById('mrr').textContent = '$' + ov.marketing.mrr.toLocaleString();
+      document.getElementById('closed').textContent = ov.marketing.closed;
+      document.getElementById('close-rate').textContent = (ov.marketing.close_rate * 100).toFixed(1) + '%';
+      document.getElementById('win-rate').textContent = (ov.trading.win_rate * 100).toFixed(1) + '%';
+      const pnlEl = document.getElementById('pnl');
+      pnlEl.textContent = '$' + ov.trading.total_pnl.toLocaleString();
+      pnlEl.className = 'value ' + (ov.trading.total_pnl >= 0 ? 'green' : 'red');
+      const liveEl = document.getElementById('live-ready');
+      liveEl.innerHTML = ov.trading.live_ready
+        ? '<span class="badge ready">YES — LIVE READY</span>'
+        : '<span class="badge not-ready">Paper Mode</span>';
+
+      // Trades
+      const trades = await fetch('/api/trades').then(r => r.json());
+      const tbody = document.getElementById('trades-tbody');
+      tbody.innerHTML = trades.length === 0
+        ? '<tr><td colspan="7" style="color:#475569">No trades yet</td></tr>'
+        : trades.map(t => `
+          <tr>
+            <td>${t.symbol}</td>
+            <td>${t.side.toUpperCase()}</td>
+            <td class="${t.pnl >= 0 ? 'win' : 'loss'}">$${t.pnl.toFixed(2)}</td>
+            <td class="${t.pnl_pct >= 0 ? 'win' : 'loss'}">${(t.pnl_pct*100).toFixed(2)}%</td>
+            <td class="${t.outcome === 'win' ? 'win' : 'loss'}">${t.outcome.toUpperCase()}</td>
+            <td>${t.mode}</td>
+            <td>${t.exit_time ? new Date(t.exit_time).toLocaleString() : '—'}</td>
+          </tr>`).join('');
+
+      // Revenue
+      const rev = await fetch('/api/revenue').then(r => r.json());
+      const rbody = document.getElementById('revenue-tbody');
+      rbody.innerHTML = rev.length === 0
+        ? '<tr><td colspan="4" style="color:#475569">No revenue events yet</td></tr>'
+        : rev.map(e => `
+          <tr>
+            <td>${e.event_type}</td>
+            <td>$${e.amount.toLocaleString()}</td>
+            <td>${e.pitch_variant || '—'}</td>
+            <td>${new Date(e.created_at).toLocaleDateString()}</td>
+          </tr>`).join('');
+
+      document.getElementById('refresh-time').textContent = 'Last updated: ' + new Date().toLocaleTimeString();
+    }
+
+    load();
+    setInterval(load, 30000); // auto-refresh every 30 seconds
+  </script>
+</body>
+</html>
